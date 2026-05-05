@@ -207,153 +207,28 @@ routing.
 
 ## Network Requirements
 
-### Gateway Host
-
-The following must be true on the machine running `fips-gateway`:
-
-- **FIPS daemon running** with TUN enabled (fips0 interface must exist) and DNS
-  resolver on port 5354
-- **IPv6 forwarding enabled**: `sysctl -w net.ipv6.conf.all.forwarding=1`
-- **Proxy NDP enabled**: `sysctl -w net.ipv6.conf.all.proxy_ndp=1`
-- **CAP_NET_ADMIN**: Required for nftables table management and proxy NDP
-  manipulation (run as root or set the capability)
-- **Pool route**: The gateway adds `local <pool-cidr> dev lo` at startup, which
-  tells the kernel to accept packets destined for pool addresses as
-  locally-owned, enabling NAT processing. This route is cleaned up on shutdown.
-
-### LAN Clients
-
-LAN clients need no FIPS software. They require:
-
-- **Route to virtual IP pool**: `ip -6 route add <pool-cidr> via
-  <gateway-lan-addr>`. This can be pushed via DHCP, configured on the LAN
-  router, or set per-host.
-- **DNS resolution**: Either configure the LAN's main DNS server to forward
-  `.fips` queries to the gateway, or point individual hosts at the gateway for
-  DNS (noting that non-`.fips` queries will get `REFUSED`).
+The gateway host requires the FIPS daemon with TUN and DNS resolver
+running, IPv6 forwarding and proxy NDP enabled, `CAP_NET_ADMIN`, and a
+`local <pool-cidr> dev lo` route. LAN clients need a route to the pool
+via the gateway and DNS resolution that forwards `.fips` queries to
+the gateway. The full operator setup — sysctl flags, capability
+options, route installation, LAN-side DNS forwarding, per-host route
+configuration — lives in
+[../how-to/deploy-gateway.md](../how-to/deploy-gateway.md).
 
 ## Configuration Reference
 
-All configuration lives under the `gateway` key in `fips.yaml`:
-
-```yaml
-gateway:
-  enabled: true
-  pool: "fd01::/112"
-  lan_interface: "enp3s0"
-  dns:
-    listen: "[::]:53"
-    upstream: "127.0.0.1:5354"
-    ttl: 60
-  pool_grace_period: 60
-  conntrack:
-    tcp_established: 432000
-    udp_timeout: 30
-    udp_assured: 180
-    icmp_timeout: 30
-```
-
-| Field | Type | Default | Description |
-| ----- | ---- | ------- | ----------- |
-| `enabled` | bool | `false` | Enable the gateway. Must be `true` for `fips-gateway` to start. |
-| `pool` | string (CIDR) | required | Virtual IP pool range (e.g., `fd01::/112`). |
-| `lan_interface` | string | required | LAN-facing interface for proxy NDP entries. |
-| `dns.listen` | string | `[::]:53` | Address and port for the gateway DNS listener. |
-| `dns.upstream` | string | `127.0.0.1:5354` | FIPS daemon DNS resolver address. |
-| `dns.ttl` | u32 | `60` | DNS response TTL in seconds. Also governs mapping TTL. |
-| `pool_grace_period` | u64 | `60` | Seconds after last session before a mapping is reclaimed. |
-| `conntrack.tcp_established` | u64 | `432000` | TCP established timeout (seconds). 5 days. |
-| `conntrack.udp_timeout` | u64 | `30` | UDP unreplied timeout (seconds). |
-| `conntrack.udp_assured` | u64 | `180` | UDP bidirectional (assured) timeout (seconds). |
-| `conntrack.icmp_timeout` | u64 | `30` | ICMP timeout (seconds). |
+The full `gateway.*` configuration block (pool CIDR, LAN interface,
+DNS listen/upstream/TTL, pool grace period, conntrack timeouts) is
+documented in
+[../reference/configuration.md](../reference/configuration.md).
 
 ## Troubleshooting
 
-### "No gateway section in configuration"
-
-The `fips-gateway` binary loads the same config file as the daemon. If it
-cannot find a `gateway:` section, use the `--config` flag to point at the
-correct file:
-
-```bash
-fips-gateway --config /etc/fips/fips.yaml
-```
-
-### DNS Queries Fail
-
-Verify the daemon resolver is running and reachable:
-
-```bash
-dig @127.0.0.1 -p 5354 hostname.fips AAAA
-```
-
-If this fails, the daemon is not running or its DNS resolver is not enabled.
-Check that the daemon config has `dns.enabled: true` (enabled by default).
-
-### Ping Works But TCP Does Not
-
-This usually means the masquerade rule is missing or misconfigured. Inspect the
-nftables table:
-
-```bash
-nft list table inet fips_gateway
-```
-
-Verify the postrouting chain contains a masquerade rule matching `oifname
-"fips0"`. Without masquerade, the mesh peer sees a source address it cannot
-route replies to.
-
-### Connection Timeout
-
-Check that IPv6 forwarding is enabled:
-
-```bash
-sysctl net.ipv6.conf.all.forwarding
-```
-
-Verify the pool route exists:
-
-```bash
-ip -6 route show table local | grep <pool-cidr>
-```
-
-If the route is missing, the kernel does not recognize pool addresses as local
-and drops the packets before NAT can process them.
-
-### Virtual IP Unreachable From Client
-
-Verify the client has a route to the pool via the gateway:
-
-```bash
-ip -6 route get <virtual-ip>
-```
-
-On the gateway, verify proxy NDP entries exist for allocated virtual IPs:
-
-```bash
-ip -6 neigh show proxy
-```
-
-If proxy NDP entries are missing, the gateway cannot answer Neighbor Solicitation
-requests for virtual IPs on the LAN, so clients cannot resolve the link-layer
-address.
-
-### Port 53 Conflict
-
-If another DNS server (systemd-resolved, dnsmasq) is using port 53, the
-gateway cannot bind. Options:
-
-```bash
-# Check what is using port 53
-ss -tulnp | grep :53
-
-# Use an alternate listen address
-dns:
-  listen: "192.168.1.1:5353"
-```
-
-Then configure LAN clients to query the alternate port, or run a forwarding
-stub on port 53 that delegates `.fips` queries to the gateway.
+For diagnostic recipes — DNS queries failing, ping working but TCP
+not, connection timeouts, virtual IPs unreachable from LAN clients,
+port-53 conflicts — see
+[../how-to/troubleshoot-gateway.md](../how-to/troubleshoot-gateway.md).
 
 ## Security Considerations
 
@@ -394,5 +269,11 @@ stub on port 53 that delegates `.fips` queries to the gateway.
 
 - [fips-ipv6-adapter.md](fips-ipv6-adapter.md) — IPv6 adapter and TUN interface
   design
-- [fips-configuration.md](fips-configuration.md) — Configuration reference
-- [fips-intro.md](fips-intro.md) — Protocol overview and architecture
+- [../reference/configuration.md](../reference/configuration.md) —
+  Configuration reference
+- [fips-concepts.md](fips-concepts.md) — Protocol overview
+- [fips-architecture.md](fips-architecture.md) — Layer architecture
+- [../how-to/deploy-gateway.md](../how-to/deploy-gateway.md) — Gateway
+  host and LAN client setup
+- [../how-to/troubleshoot-gateway.md](../how-to/troubleshoot-gateway.md)
+  — Diagnostic recipes

@@ -302,7 +302,7 @@ configurable.
 ### Link-Layer MMP (`node.mmp.*`)
 
 Metrics Measurement Protocol for per-peer link measurement. See
-[fips-mesh-layer.md](fips-mesh-layer.md) for behavioral details.
+[../design/fips-mesh-layer.md](../design/fips-mesh-layer.md) for behavioral details.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|

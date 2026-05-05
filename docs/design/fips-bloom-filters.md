@@ -153,6 +153,15 @@ this node, and this node thinks it can reach the same destination through Q.
 Split-horizon is computed per-peer: the outbound filter for peer Q merges
 all tree peer inbound filters except Q's.
 
+### Filter Propagation Diagram
+
+![Bloom filter propagation on a spanning tree](diagrams/fips-bloom-propagation.svg)
+
+The outbound filter for peer Q merges this node's identity with tree
+peer inbound filters except Q's (split-horizon exclusion). Upward
+filters (child → parent) contain the child's subtree, while downward
+filters (parent → child) contain the complement.
+
 ### Directional Asymmetry
 
 Because merge is restricted to tree peers, outgoing filters exhibit
@@ -249,21 +258,11 @@ Where `filter_bits = 8 × (512 << size_class)` — 8,192 for v1.
 
 ## Wire Format
 
-FilterAnnounce messages are carried inside encrypted link-layer frames:
-
-| Offset | Field | Size | Description |
-| ------ | ----- | ---- | ----------- |
-| 0 | msg_type | 1 byte | 0x20 |
-| 1 | sequence | 8 bytes LE | Monotonic counter for freshness |
-| 9 | hash_count | 1 byte | Number of hash functions (5 in v1) |
-| 10 | size_class | 1 byte | Filter size: `512 << size_class` bytes |
-| 11 | filter_bits | 1,024 bytes | Bloom filter bit array (v1) |
-
-**v1 total**: 1,035 bytes payload, 1,064 bytes with link encryption
-overhead.
-
-See [fips-wire-formats.md](fips-wire-formats.md) for the complete wire
-format reference.
+The FilterAnnounce byte layout (`msg_type 0x20`, sequence, hash_count,
+size_class, filter_bits) lives in
+[../reference/wire-formats.md](../reference/wire-formats.md). The
+v1 payload is 1,035 bytes (11-byte header + 1,024-byte filter), or
+1,064 bytes including link-encryption overhead.
 
 ## Scale and Size Classes
 
@@ -320,9 +319,8 @@ The envisioned approach is that hub nodes near the root — which carry the
 largest downward filters — would use larger size classes, while leaf nodes
 and resource-constrained nodes continue with smaller filters. A node
 receiving a filter larger than its own size class folds it down locally.
-The mechanism by which heterogeneous filter sizes propagate through the
-tree is a future design direction not specified in v1. See
-[IDEA-0043](../../ideas/IDEA-0043-heterogeneous-filter-propagation.md).
+The mechanism by which heterogeneous filter sizes propagate through
+the tree is a future design direction not specified in v1.
 
 ### Folding
 
@@ -357,6 +355,7 @@ positions that folding produces.
 
 - [fips-mesh-operation.md](fips-mesh-operation.md) — How bloom filters fit
   into routing
-- [fips-wire-formats.md](fips-wire-formats.md) — FilterAnnounce wire format
+- [../reference/wire-formats.md](../reference/wire-formats.md) —
+  FilterAnnounce wire format
 - [fips-spanning-tree.md](fips-spanning-tree.md) — The coordinate system
   that bloom filter candidates are ranked by

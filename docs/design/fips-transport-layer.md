@@ -229,45 +229,29 @@ NAT devices and firewalls, limiting deployment to networks without NAT.
 
 ### Socket Buffer Sizing
 
-The default Linux UDP receive buffer (`net.core.rmem_default`, typically
-212 KB) is insufficient for high-throughput forwarding. At ~85 MB/s, a 212 KB
-buffer fills in ~2.5 ms; any stall in the async receive loop (decryption,
-routing, forwarding overhead) causes the kernel to silently drop incoming
-datagrams.
+The default Linux UDP receive buffer (`net.core.rmem_default`,
+typically 212 KB) is insufficient for high-throughput forwarding. At
+~85 MB/s, a 212 KB buffer fills in ~2.5 ms; any stall in the async
+receive loop (decryption, routing, forwarding overhead) causes the
+kernel to silently drop incoming datagrams.
 
-FIPS uses `socket2::Socket` wrapped in `tokio::io::unix::AsyncFd` for the
-UDP receive path. This replaces `tokio::UdpSocket` and enables direct
-`libc::recvmsg()` calls with ancillary data parsing — specifically the
-`SO_RXQ_OVFL` socket option, which delivers a cumulative kernel receive
-buffer drop counter on every received packet. The drop counter feeds into
-the ECN congestion detection system (see
-[fips-mesh-layer.md](fips-mesh-layer.md#ecn-congestion-signaling)).
+FIPS uses `socket2::Socket` wrapped in `tokio::io::unix::AsyncFd` for
+the UDP receive path. This replaces `tokio::UdpSocket` and enables
+direct `libc::recvmsg()` calls with ancillary data parsing —
+specifically the `SO_RXQ_OVFL` socket option, which delivers a
+cumulative kernel receive buffer drop counter on every received
+packet. The drop counter feeds into the ECN congestion detection
+system (see [fips-mmp.md](fips-mmp.md#ecn-congestion-signaling)).
 
-Socket buffers are configured at bind time via `socket2`:
-
-| Parameter        | Default | Description                          |
-| ---------------- | ------- | ------------------------------------ |
-| `recv_buf_size`  | 2 MB    | `SO_RCVBUF` — kernel receive buffer  |
-| `send_buf_size`  | 2 MB    | `SO_SNDBUF` — kernel send buffer     |
-
-Linux internally doubles the requested value (to account for kernel
-bookkeeping overhead), so requesting 2 MB yields 4 MB actual buffer space.
-The kernel silently clamps to `net.core.rmem_max` if the request exceeds it.
-
-**Host requirement**: `net.core.rmem_max` and `net.core.wmem_max` must be
-set to at least the requested buffer size on the host. For Docker containers,
-this must be configured on the Docker host (containers share the host kernel).
-Verify with:
-
-```text
-sysctl net.core.rmem_max net.core.wmem_max
-```
-
-Actual buffer sizes are logged at startup:
-
-```text
-UDP transport started local_addr=0.0.0.0:2121 recv_buf=4194304 send_buf=4194304
-```
+Socket buffers (`recv_buf_size`, `send_buf_size`) are configured at
+bind time via `socket2`. Linux internally doubles the requested value
+(to account for kernel bookkeeping overhead) and silently clamps to
+`net.core.rmem_max` / `net.core.wmem_max` if the request exceeds the
+host kernel limits. The full UDP transport configuration is in
+[../reference/configuration.md](../reference/configuration.md). The
+host-side sysctl requirements and how to set them persistently live
+in
+[../how-to/tune-udp-buffers.md](../how-to/tune-udp-buffers.md).
 
 ## Ethernet: The Local Network Transport
 
@@ -317,18 +301,16 @@ x-only public key. Receiving nodes extract the MAC source address from the
 frame and the public key from the payload, then report the discovered peer
 to FMP.
 
-Four configuration flags control discovery behavior:
+Four configuration flags control discovery behavior — `discovery`
+(listen for beacons), `announce` (broadcast beacons), `auto_connect`
+(initiate handshakes to discovered peers), and `accept_connections`
+(accept inbound handshakes). The flag table and per-flag defaults
+live in [../reference/configuration.md](../reference/configuration.md)
+under `transports.ethernet.*`.
 
-| Flag | Default | Description |
-| ---- | ------- | ----------- |
-| `discovery` | true | Listen for beacons from other nodes |
-| `announce` | false | Broadcast beacons periodically |
-| `auto_connect` | false | Initiate handshakes to discovered peers |
-| `accept_connections` | false | Accept inbound handshake attempts |
-
-A typical discoverable node sets `announce: true`, `auto_connect: true`, and
-`accept_connections: true`. A passive listener uses just `discovery: true` to
-observe the network without announcing itself.
+A typical discoverable node sets `announce`, `auto_connect`, and
+`accept_connections` all true. A passive listener uses just
+`discovery: true` to observe the network without announcing itself.
 
 ### WiFi Compatibility
 
@@ -425,21 +407,12 @@ removes it from the pool and aborts its receive task.
 
 ### Configuration
 
-```yaml
-transports:
-  tcp:
-    bind_addr: "0.0.0.0:8443"      # Listen address (omit for outbound-only)
-    mtu: 1400                       # Default MTU
-    connect_timeout_ms: 5000        # Outbound connect timeout
-    nodelay: true                   # TCP_NODELAY (disable Nagle)
-    keepalive_secs: 30              # TCP keepalive interval (0 = disabled)
-    recv_buf_size: 2097152          # SO_RCVBUF (2 MB)
-    send_buf_size: 2097152          # SO_SNDBUF (2 MB)
-    max_inbound_connections: 256    # Resource protection limit
-```
-
-If `bind_addr` is configured, the transport accepts inbound connections.
-Without it, the transport operates in outbound-only mode (no listener
+The TCP transport configuration block (`transports.tcp.*` — bind
+address, MTU, connect timeout, TCP_NODELAY, keepalive, socket buffer
+sizes, max inbound connections) is documented in
+[../reference/configuration.md](../reference/configuration.md). If
+`bind_addr` is configured, the transport accepts inbound connections;
+without it, the transport operates in outbound-only mode (no listener
 socket is created).
 
 ## Tor: The Anonymity Transport
@@ -531,22 +504,13 @@ connections arrive from `127.0.0.1` (Tor daemon's local forwarding); peer
 identity is resolved during the Noise IK handshake, not from the transport
 address.
 
-Configuration requires coordinating `torrc` and `fips.yaml`:
-
-```text
-# torrc
-HiddenServiceDir /var/lib/tor/fips
-HiddenServicePort 8443 127.0.0.1:8444
-
-# fips.yaml tor section
-mode: "directory"
-directory_service:
-  hostname_file: "/var/lib/tor/fips/hostname"
-  bind_addr: "127.0.0.1:8444"
-```
-
-The `HiddenServicePort` external port (8443) is what peers connect to.
-The bind_addr must match the `HiddenServicePort` target address.
+Configuration requires coordinating `torrc` and `fips.yaml`. The
+operator setup — torrc directives, `fips.yaml` `tor` section,
+HiddenServiceDir permissions, and `Sandbox 1` notes — is in
+[../how-to/deploy-tor-onion.md](../how-to/deploy-tor-onion.md). In
+brief: the `HiddenServicePort` external port is what peers connect
+to, and the FIPS `bind_addr` must match the `HiddenServicePort`
+target address.
 
 ### Session Independence
 
@@ -600,37 +564,22 @@ connections (`/run/tor/control`) are preferred over TCP for security.
 
 ### Configuration
 
-```yaml
-transports:
-  tor:
-    mode: "socks5"                  # "socks5", "control_port", or "directory"
-    socks5_addr: "127.0.0.1:9050"  # SOCKS5 proxy address
-    connect_timeout_ms: 120000     # Connect timeout (120s for Tor circuits)
-    mtu: 1400                      # Default MTU
-    # control_port mode: monitoring via Tor control port (no inbound)
-    # control_addr: "/run/tor/control"   # Unix socket (preferred) or host:port
-    # control_auth: "cookie"             # "cookie" or "password:<secret>"
-    # cookie_path: "/var/run/tor/control.authcookie"
-    # directory mode: inbound via Tor-managed HiddenServiceDir
-    # directory_service:
-    #   hostname_file: "/var/lib/tor/fips/hostname"
-    #   bind_addr: "127.0.0.1:8444"
-    # max_inbound_connections: 64
-```
-
-Three modes are available:
+The Tor transport block (`transports.tor.*`) is documented in
+[../reference/configuration.md](../reference/configuration.md). Three
+modes are available:
 
 - **`socks5`** (default): Outbound-only through a SOCKS5 proxy. No
   control port, no inbound connections.
 - **`control_port`**: Outbound via SOCKS5 plus control port connection
   for Tor daemon monitoring. No inbound connections.
 - **`directory`** (recommended for inbound): Outbound via SOCKS5 plus
-  inbound via Tor-managed `HiddenServiceDir` onion service. Optionally
-  connects to the control port for monitoring when `control_addr` is set.
-  Enables Tor's `Sandbox 1` for maximum security.
+  inbound via Tor-managed `HiddenServiceDir` onion service.
+  Optionally connects to the control port for monitoring when
+  `control_addr` is set. Enables Tor's `Sandbox 1` for maximum
+  security.
 
-The Tor transport requires an external Tor daemon. Named instances are
-supported for multiple proxy endpoints.
+The Tor transport requires an external Tor daemon. Named instances
+are supported for multiple proxy endpoints.
 
 ### Implementation Roadmap
 
@@ -645,21 +594,11 @@ supported for multiple proxy endpoints.
 
 ### Statistics
 
-The transport tracks per-instance statistics:
-
-| Counter | Description |
-| ------- | ----------- |
-| `packets_sent` / `bytes_sent` | Successful sends |
-| `packets_recv` / `bytes_recv` | Successful receives |
-| `send_errors` / `recv_errors` | Send/receive failures |
-| `connections_established` | Successful SOCKS5 connections |
-| `connect_timeouts` | Connection timeout count |
-| `connect_refused` | Connection refused count |
-| `socks5_errors` | SOCKS5 protocol errors |
-| `mtu_exceeded` | Packets rejected for MTU violation |
-| `connections_accepted` | Accepted inbound connections via onion service |
-| `connections_rejected` | Rejected inbound connections (limit exceeded) |
-| `control_errors` | Tor control port errors |
+The Tor transport exposes per-instance counters covering successful
+send/receive, send/receive errors, connection establishment,
+SOCKS5-level errors, MTU rejections, accepted/rejected inbound
+connections, and Tor control-port errors. The full counter table
+lives in [../reference/transports.md](../reference/transports.md).
 
 ## Discovery
 
@@ -732,7 +671,7 @@ Key properties:
 > explicit configuration. TCP and Tor have no built-in discovery mechanism.
 > Nostr relay discovery and STUN-assisted UDP hole punching are
 > implemented behind the `nostr-discovery` cargo feature; see
-> [fips-configuration.md](fips-configuration.md) for the
+> [../reference/configuration.md](../reference/configuration.md) for the
 > `node.discovery.nostr.*` configuration tree.
 
 ## Transport Interface
@@ -884,6 +823,15 @@ quality difference is significant. Link cost is not yet used in
 
 ## References
 
-- [fips-intro.md](fips-intro.md) — Protocol overview and layer architecture
-- [fips-mesh-layer.md](fips-mesh-layer.md) — FMP specification (the layer above)
-- [fips-wire-formats.md](fips-wire-formats.md) — Transport framing details
+- [fips-concepts.md](fips-concepts.md) — Protocol overview
+- [fips-architecture.md](fips-architecture.md) — Layer architecture
+- [fips-mesh-layer.md](fips-mesh-layer.md) — FMP specification (the
+  layer above)
+- [fips-mtu.md](fips-mtu.md) — How transport-reported `link_mtu`
+  feeds the unified path-MTU model
+- [../reference/wire-formats.md](../reference/wire-formats.md) —
+  Transport framing details
+- [../reference/configuration.md](../reference/configuration.md) —
+  Per-transport configuration blocks
+- [../reference/transports.md](../reference/transports.md) —
+  Per-transport statistics counter inventory

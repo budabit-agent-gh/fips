@@ -87,266 +87,18 @@ fail at startup validation.
 
 ## Scenarios and configuration
 
-Each scenario below gives the minimal YAML fragment that enables it.
-Only keys relevant to Nostr discovery are shown; surrounding node,
-transport, TUN, DNS, and peer configuration follows the usual shape
-described in [fips-configuration.md](fips-configuration.md).
-
-All scenarios assume `node.identity` is set to a persistent key — an
-ephemeral identity would invalidate any advert the moment the node
-restarts.
-
-### Scenario 1: Advertise a directly-reachable UDP node
-
-The node has a public IP (or a stable port-forward) and binds UDP on a
-known port. It publishes `udp:host:port` to the advert relays. Any peer
-that knows this node's npub and has Nostr discovery enabled can dial it
-without knowing the address out-of-band.
-
-```yaml
-node:
-  identity:
-    persistent: true
-  discovery:
-    nostr:
-      enabled: true
-      advertise: true
-
-transports:
-  udp:
-    bind_addr: "0.0.0.0:2121"
-    advertise_on_nostr: true
-    public: true
-```
-
-What this achieves: the node publishes a single `udp:<public-ip>:2121`
-endpoint to the three default advert relays
-(`wss://relay.damus.io`, `wss://nos.lol`, `wss://offchain.pub`).
-
-What the other side needs: either a static `addresses` entry for this
-peer, or a peer entry with `via_nostr: true` and an empty (or omitted)
-`addresses` list — the advert-resolved endpoint will be used at dial
-time. Static and Nostr-resolved addresses can also be combined: when
-both are present, static addresses are tried first and Nostr-resolved
-endpoints are appended as fallback.
-
-### Scenario 2: Advertise a Tor onion node
-
-The node runs a Tor onion service in directory mode (Tor-managed
-`HiddenServiceDir`) and advertises the `.onion` address. Peers dial via
-their local Tor SOCKS5 proxy without ever knowing the onion string
-out-of-band.
-
-```yaml
-node:
-  identity:
-    persistent: true
-  discovery:
-    nostr:
-      enabled: true
-      advertise: true
-
-transports:
-  tor:
-    mode: directory
-    socks5_addr: "127.0.0.1:9050"
-    directory_service:
-      hostname_file: "/var/lib/tor/fips/hostname"
-      bind_addr: "127.0.0.1:8444"
-    advertise_on_nostr: true
-```
-
-What this achieves: the node publishes a `tor:<hash>.onion:8443`
-endpoint alongside any other advertised transports. The advert itself
-is still published over clearnet WebSocket relays — Tor protects the
-data plane, not the discovery plane. See
-[Security and threat model](#security-and-threat-model) for the trade-off.
-
-### Scenario 3: Lookup a configured peer by npub (no advertising)
-
-The node does not publish any advert of its own. It only consumes
-adverts for peers it has explicitly listed with `via_nostr: true`. This
-is the right shape for a client that wants Nostr-mediated resolution
-without becoming a rendezvous target itself.
-
-```yaml
-node:
-  identity:
-    persistent: true
-  discovery:
-    nostr:
-      enabled: true
-      advertise: false
-      policy: configured_only
-
-transports:
-  udp:
-    bind_addr: "0.0.0.0:2121"
-
-peers:
-  - npub: "npub1peer..."
-    alias: "remote-node"
-    addresses:
-      - transport: udp
-        addr: "203.0.113.45:2121"
-        priority: 10
-    via_nostr: true
-    connect_policy: auto_connect
-```
-
-What this achieves: on dial, the static address is tried first; if the
-peer has published a newer advert (for example, its public IP has
-changed), those addresses are appended as additional candidates.
-`configured_only` is the default — it is shown here for clarity.
-
-If you have no static address for the peer at all, omit `addresses`
-entirely (or leave it empty) — `via_nostr: true` is sufficient on its
-own and dial endpoints are taken from the advert.
-
-### Scenario 4: UDP NAT hole-punch with a configured peer
-
-Neither side has a stable public UDP endpoint. Both sides advertise
-`udp:nat`, run the STUN + offer/answer exchange, and punch through
-their NATs to establish a direct UDP link. This is the full
-NAT-traversal path.
-
-```yaml
-node:
-  identity:
-    persistent: true
-  discovery:
-    nostr:
-      enabled: true
-      advertise: true
-      dm_relays:
-        - "wss://relay.damus.io"
-        - "wss://nos.lol"
-      stun_servers:
-        - "stun:stun.l.google.com:19302"
-        - "stun:stun.cloudflare.com:3478"
-
-transports:
-  udp:
-    bind_addr: "0.0.0.0:2121"
-    advertise_on_nostr: true
-    public: false
-
-peers:
-  - npub: "npub1peer..."
-    alias: "nat-peer"
-    addresses:
-      - transport: udp
-        addr: "nat"
-        priority: 1
-    via_nostr: true
-    connect_policy: auto_connect
-    auto_reconnect: true
-```
-
-What this achieves: the node publishes a `udp:nat` endpoint plus its
-signaling relays and STUN server list in the advert. The peer side runs
-the same configuration. When either side initiates, an encrypted offer
-is sealed to the peer's npub, a matching answer comes back, and both
-sides punch at the negotiated time. On success, the punch socket is
-adopted as an FMP UDP transport and Noise IK proceeds normally.
-
-> **Validation:** `advertise_on_nostr: true` with `public: false` on UDP
-> requires both `dm_relays` and `stun_servers` to be non-empty. The
-> node fails startup with a config validation error if either list is
-> empty. This is enforced because a `udp:nat` advert without signaling
-> relays or STUN servers is unreachable by construction.
-
-Works best with full-cone NAT on at least one side. Symmetric NAT on
-both sides is not reliably traversable with this protocol and will time
-out after `punch_duration_ms`; fall back to a Tor or TCP transport in
-that case.
-
-### Scenario 5: Open discovery — no pre-configured peers
-
-Under `policy: open`, any node that publishes an advert under the same
-`app` namespace becomes a candidate. Discovered peers are queued for
-connection attempts subject to `open_discovery_max_pending`.
-
-```yaml
-node:
-  identity:
-    persistent: true
-  discovery:
-    nostr:
-      enabled: true
-      advertise: true
-      policy: open
-      open_discovery_max_pending: 32
-      app: "my-experiment.v1"
-
-transports:
-  udp:
-    bind_addr: "0.0.0.0:2121"
-    advertise_on_nostr: true
-    public: true
-
-peers: []
-```
-
-What this achieves: peers are discovered entirely through ambient advert
-traffic on the configured relays. Setting a non-default `app` value
-(replacing `fips-overlay-v1`) scopes the discovery set to participants
-who opt into the same experiment and avoids being joined to unrelated
-overlays that happen to share the default namespace.
-
-> **Scope warning:** Open discovery is an admission-free mode. Any node
-> that publishes on the same `app` name and passes the peer-ACL check
-> becomes a connection candidate. If you rely on peer ACLs for admission
-> control, verify that list is set correctly before enabling this mode.
-
-## Operational knobs
-
-All fields below live under `node.discovery.nostr.*`. Defaults are
-defined in `src/config/node.rs`.
-
-| Field | Type | Default | Purpose |
-| --- | --- | --- | --- |
-| `enabled` | bool | `false` | Master switch. When false, the discovery runtime is not started. |
-| `advertise` | bool | `true` | If true, publish this node's own overlay advert. |
-| `advert_relays` | list | `["wss://relay.damus.io", "wss://nos.lol", "wss://offchain.pub"]` | Relays used to publish and fetch overlay adverts (kind 37195). |
-| `dm_relays` | list | same as `advert_relays` | Relays used for encrypted offer/answer signaling (kind 21059). |
-| `stun_servers` | list | `["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478", "stun:global.stun.twilio.com:3478"]` | STUN servers used to observe the local reflexive address before a punch. Peer-advertised STUN values are not used. |
-| `share_local_candidates` | bool | `false` | If true, include this node's RFC 1918 / ULA interface addresses as host candidates in the traversal offer. Off by default — sharing private host candidates is only useful when peers are on the same physical LAN, and tends to cause misleading punch successes when an asymmetric L3 path (corporate VPN, Tailscale subnet route, overlapping address space) makes a peer's private IP one-way reachable. Enable per-node only when same-LAN punching is wanted. |
-| `app` | string | `"fips-overlay-v1"` | Application namespace. Included in the advert identifier; only peers with the same value cross-resolve. |
-| `policy` | enum | `configured_only` | Advert consumption policy: `disabled`, `configured_only`, or `open`. |
-| `signal_ttl_secs` | u64 | `120` | TTL on the encrypted offer/answer events. Also caps the wait for an answer. |
-| `advert_ttl_secs` | u64 | `3600` | NIP-40 expiration set on this node's published advert. |
-| `advert_refresh_secs` | u64 | `1800` | Interval between re-publishes. Must be less than `advert_ttl_secs`. |
-| `attempt_timeout_secs` | u64 | `10` | Overall timeout for a single punch attempt (STUN + signal + punch). |
-| `punch_start_delay_ms` | u64 | `2000` | Delay between receiving the answer and sending the first punch packet. Gives the remote side time to arrive at the same point. |
-| `punch_interval_ms` | u64 | `200` | Gap between successive punch probes. |
-| `punch_duration_ms` | u64 | `10000` | How long to keep probing before declaring the attempt failed. |
-| `replay_window_secs` | u64 | `300` | How long a session id stays in the replay-detection cache. |
-| `max_concurrent_incoming_offers` | usize | `16` | Semaphore cap on inbound offers being processed simultaneously. Excess offers are dropped with a warn log. |
-| `advert_cache_max_entries` | usize | `2048` | Max cached peer adverts (LRU by expiry). |
-| `seen_sessions_max_entries` | usize | `2048` | Max tracked session ids for replay detection. |
-| `open_discovery_max_pending` | usize | `64` | Max peers queued for connection attempts under `policy: open`. |
-
-The per-transport keys are:
-
-| Key | Type | Where | Default | Purpose |
-| --- | --- | --- | --- | --- |
-| `advertise_on_nostr` | bool | `transports.{udp,tcp,tor}` | `false` | Include this transport's endpoint in the overlay advert. |
-| `public` | bool | `transports.udp` | `false` | When `advertise_on_nostr` is true: `true` publishes `udp:host:port`, `false` publishes `udp:nat`. |
-| `via_nostr` | bool | `peers[]` | `false` | Append advert-resolved endpoints to this peer's dial list. |
-
-## Validation rules at startup
-
-The following combinations are rejected with `ConfigError::Validation`:
-
-- Any transport sets `advertise_on_nostr: true` while
-  `node.discovery.nostr.enabled` is `false` or absent.
-- Any peer sets `via_nostr: true` while
-  `node.discovery.nostr.enabled` is `false` or absent.
-- A UDP transport sets `advertise_on_nostr: true` with `public: false`
-  (a `udp:nat` advert) but `dm_relays` is empty.
-- A UDP transport sets `advertise_on_nostr: true` with `public: false`
-  but `stun_servers` is empty.
+For end-to-end operator recipes — each of the five activation scenarios
+(advertise a directly-reachable UDP node, advertise a Tor onion node,
+look up a configured peer by npub without advertising, NAT hole-punch
+between two configured peers, and open discovery within an `app`
+namespace) — see
+[../how-to/enable-nostr-discovery.md](../how-to/enable-nostr-discovery.md).
+The full configuration knob tables, per-transport keys, and startup
+validation rules live in
+[../reference/configuration.md](../reference/configuration.md) under
+`node.discovery.nostr.*`. The Kind 37195 advert event format is in
+[../reference/nostr-events.md](../reference/nostr-events.md). The rest
+of this document covers the design of the discovery runtime itself.
 
 ## Under the covers
 
@@ -407,28 +159,10 @@ The `d` tag is set to the `app` value (default `fips-overlay-v1`), so
 each node has a single, in-place-updatable advert under its identity.
 The event is signed with the node's FIPS identity key; there is no
 separate Nostr key. A NIP-40 `expiration` tag is set to now +
-`advert_ttl_secs`.
-
-The advert content is a JSON document shaped as `OverlayAdvert`:
-
-```json
-{
-  "identifier": "fips-overlay-v1",
-  "version": 1,
-  "endpoints": [
-    {"transport": "udp", "addr": "203.0.113.45:2121"},
-    {"transport": "tor", "addr": "xxxxx.onion:8443"},
-    {"transport": "udp", "addr": "nat"}
-  ],
-  "signalRelays": ["wss://relay.damus.io", "wss://nos.lol"],
-  "stunServers": ["stun:stun.l.google.com:19302"]
-}
-```
-
-`signalRelays` and `stunServers` are only present when at least one
-endpoint is `udp:nat`; for advert shapes that cannot involve punching
-they are omitted to reduce advert size and keep the relay and STUN
-lists private to the nodes that need them.
+`advert_ttl_secs`. The advert content is a JSON document shaped as
+`OverlayAdvert` (see
+[../reference/nostr-events.md](../reference/nostr-events.md) for the
+schema).
 
 Publication happens on startup, again whenever the set of advertised
 endpoints changes (for example, when a Tor onion hostname first
@@ -646,9 +380,17 @@ semaphore and replay-cache layers downstream.
 
 ## See also
 
-- [fips-configuration.md](fips-configuration.md) — full configuration
-  reference, including all surrounding keys elided from the scenarios
-  above.
+- [../how-to/enable-nostr-discovery.md](../how-to/enable-nostr-discovery.md)
+  — operator activation recipes for all five scenarios.
+- [../reference/configuration.md](../reference/configuration.md) — full
+  configuration reference, including all surrounding keys elided from
+  the scenarios above.
+- [../reference/nostr-events.md](../reference/nostr-events.md) — Kind
+  37195 (overlay advert), Kind 21059 (gift-wrapped traversal
+  signaling), Kind 10050 (NIP-17 inbox relay list).
+- [../reference/security.md](../reference/security.md) — consolidated
+  security reference, including how the FIPS identity key signs both
+  adverts and Noise handshakes.
 - [fips-transport-layer.md](fips-transport-layer.md) — UDP, TCP, and
   Tor transport mechanics; the punch socket is adopted as a normal
   UDP transport after handoff.

@@ -309,6 +309,7 @@ Example: In a 1000-node network with depth 10 and 5 peers, a node stores
 
 - [fips-mesh-operation.md](fips-mesh-operation.md) — How the spanning tree
   fits into mesh routing
-- [fips-wire-formats.md](fips-wire-formats.md) — TreeAnnounce wire format
+- [../reference/wire-formats.md](../reference/wire-formats.md) —
+  TreeAnnounce wire format
 - [spanning-tree-dynamics.md](spanning-tree-dynamics.md) — Convergence
   scenario walkthroughs
