@@ -1,51 +1,181 @@
 # Getting Started with FIPS
 
-FIPS — the Free Internetworking Peering System — is a self-organising
-encrypted mesh network built on Nostr identities. Nodes authenticate
-each other by Nostr public key, exchange traffic over whatever
-transports are available between them (UDP, TCP, Tor, Bluetooth,
-Ethernet), and present an IPv6 adapter so unmodified applications can
-reach mesh peers as ordinary `.fips` hostnames.
+FIPS (Free Internetworking Peering System) is a self-organizing
+encrypted mesh network built on Nostr identities. Your machine
+becomes a node in the mesh with a self-generated cryptographic
+identity, and existing networking software — SSH, web servers,
+file transfer, anything IPv6-native — runs over the mesh
+unchanged.
 
-There is no central server. Any node can run; any pair of running
-nodes can mesh.
+There are two common ways to deploy FIPS, and the rest of this
+guide and the linked docs branch accordingly:
+
+- **As an overlay** on top of existing IP networks (Ethernet,
+  WiFi, the public internet, Tor), FIPS lets your node reach
+  any other peer regardless of NAT, ISP, or physical location.
+- **From the ground up** over non-IP transports — raw Ethernet,
+  WiFi, Bluetooth — FIPS provides a complete permissionless
+  network without any pre-existing IP infrastructure, ISP, or
+  DNS.
+
+The two paths share a lot of common ground — install, identity,
+configuration. They diverge mainly in transport setup and the
+deployment topology you choose.
+
+There is no central server. Any node can run; any pair of
+running nodes can mesh.
 
 ## What you'll need
 
 - A Linux, macOS, or Windows host. Linux is the most exercised
-  platform; macOS and Windows packages are available.
-- For a from-source build: Rust 1.85+ (edition 2024).
-- Or, for a pre-built binary: the appropriate package from the
-  [Releases page](../README.md#installation) — Debian/Ubuntu `.deb`,
-  Arch `fips` AUR package, OpenWrt `.ipk`, macOS `.pkg`, or Windows
-  `.zip`.
+  platform; macOS and Windows installers are available.
+- The pre-built installer for your platform (see the
+  [Releases page](../README.md#installation)), **or** a source
+  checkout if you want to build the installer yourself.
+- For the source-build path only: a working Rust toolchain (the
+  version pinned in `rust-toolchain.toml` is auto-installed by
+  rustup), and the platform-specific build dependencies listed in
+  [packaging/README.md](../packaging/README.md).
 
 ## Install
 
+FIPS is installed by running a binary installer for your
+platform. The installer drops the daemon and CLI tools into
+system locations, installs systemd / launchd / Windows-service
+unit files, places a default `fips.yaml`, and creates the `fips`
+system group. There is no `cargo install` path: the daemon needs
+more than just binaries copied into place.
+
+You can either build the installer yourself from source, or
+download a pre-built one from the release distribution. Both
+paths produce the same installer artifacts and the same
+post-install state.
+
+### From the release distribution
+
+The most direct path. The release distribution carries a
+per-platform installer:
+
+- Debian/Ubuntu — `.deb` package
+- Arch Linux — `fips` AUR package
+- OpenWrt — `.ipk` package
+- macOS — `.pkg` installer
+- Windows — `.zip` with service-install scripts
+- Generic systemd Linux — `.tar.gz` with an `install.sh` script
+
+See the [project README's Installation section](../README.md#installation)
+for download links and per-platform invocations.
+
 ### From source
 
+For development, custom builds, or unsupported architectures.
+The `packaging/` tree builds the same installer formats locally;
+you then apply the resulting installer the same way you would a
+downloaded one.
+
 ```sh
-git clone <repository-url> fips
-cd fips
-cargo install --path .
+git clone https://github.com/jmcorgan/fips.git
+cd fips/packaging
+make deb         # or: tarball, ipk, aur, pkg, zip, all
 ```
 
-The binaries land in `~/.cargo/bin/`: `fips` (daemon), `fipsctl`
-(control-socket client), `fipstop` (live-status TUI), and on Linux
-`fips-gateway` (the LAN-to-mesh sidecar).
+The resulting installer lands in `deploy/` at the project root.
+Apply it the same way you would a downloaded one (for example
+`sudo dpkg -i deploy/fips_*.deb` on Debian/Ubuntu).
 
-### From a package
+See [packaging/README.md](../packaging/README.md) for per-format
+build details, cross-target options, and the full `make` target
+list.
 
-The packaged builds set up the daemon, install systemd / launchd /
-Windows-service unit files, drop a default `fips.yaml`, and create the
-`fips` system group. See the project [README](../README.md#installation)
-for per-distribution instructions.
+## What's installed and running
 
-## Try it
+Here's what the installer leaves on your machine, what's
+running, and what you'll need to set up yourself.
 
-Walk through the [first-mesh tutorial](tutorials/first-mesh.md) to
-bring up two daemons on one machine, watch them peer, and reach one
-node from the other by `.fips` hostname.
+**Binaries installed system-wide:**
+
+- `fips` (daemon)
+- `fipsctl` (control-socket client)
+- `fipstop` (live-status TUI)
+
+**Files placed on disk:**
+
+- `/etc/fips/fips.yaml` — default daemon config (preserved on
+  upgrade).
+- `/etc/fips/fips.nft` — mesh-interface nftables baseline (used
+  only when the firewall service is enabled).
+- `/etc/fips/fips.d/` — empty drop-in directory for operator
+  nftables additions.
+- Systemd, launchd, or Windows-service unit files for the four
+  fips services.
+
+**System changes:**
+
+- A `fips` system group is created. Add your user to it
+  (`sudo usermod -aG fips $USER`, then re-login) to run
+  `fipsctl` and `fipstop` without `sudo`.
+- The runtime directory `/run/fips/` exists with mode
+  `0750 root:fips`.
+
+**Services enabled and started on boot:**
+
+- `fips.service` — the daemon. Brings up the `fips0` TUN
+  adapter, listens on the configured transports, and exposes
+  the control socket at `/run/fips/control.sock`.
+- `fips-dns.service` — wires `.fips` hostname resolution into
+  the host resolver (a `/etc/systemd/resolved.conf.d/` drop-in
+  pointing at `[::1]:5354` on systemd hosts).
+
+**Services installed but not enabled** (operator opt-in):
+
+- `fips-firewall.service` — applies `/etc/fips/fips.nft` to
+  the mesh interface. See
+  [how-to/enable-mesh-firewall.md](how-to/enable-mesh-firewall.md).
+
+**What's working out of the box:**
+
+- The daemon is running with a fresh **ephemeral** identity —
+  a new Nostr keypair is generated on every start.
+- The `fips0` TUN adapter exists with the daemon's mesh address.
+- The daemon's transport listeners are up: UDP `0.0.0.0:2121`
+  and TCP `0.0.0.0:8443`. They are inert at this point because
+  no other node knows your daemon's npub yet — see "What's not
+  yet configured" below.
+- `.fips` hostname resolution is plumbed into the host
+  resolver.
+
+**What's not yet configured** — these are what guide your next
+steps:
+
+- **No peers.** The daemon has nobody to talk to until you add
+  a static peer entry, enable Nostr-mediated discovery, or
+  bring up a transport (Ethernet, Bluetooth) where peers find
+  each other automatically on the same physical link.
+- **Ephemeral identity.** Your node's npub changes every
+  restart. Switch to persistent identity per
+  [how-to/persistent-identity.md](how-to/persistent-identity.md)
+  for any node others will reference by name.
+- **Mesh firewall not active.** Inbound exposure on `fips0`
+  follows the host's existing firewall rules until you enable
+  the baseline service.
+
+## Reaching peers by name
+
+A FIPS node is identified by its Nostr public key (`npub1...`).
+For ordinary IP software running over the mesh — SSH, web
+browsers, `ping`, file transfer — use the form `<npub>.fips`
+as the destination; the local `.fips` resolver translates that
+to the corresponding mesh IPv6 address so the FIPS node can be
+found. The resolver runs entirely on your machine and does not
+generate any external DNS traffic.
+
+## Join the test mesh
+
+The fastest way to see FIPS in action is to connect your daemon
+to the public FIPS test mesh. The
+[Join the Test Mesh](tutorials/first-mesh.md) tutorial walks
+through adding a single static peer entry, watching the link
+come up, and reaching a remote node by its mesh address.
 
 ## Where to go next
 
