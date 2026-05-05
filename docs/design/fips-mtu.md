@@ -184,37 +184,42 @@ reset the session idle timer.
 
 ## Per-Destination MTU Storage
 
-Two storage locations track per-destination MTU information:
+Two independent storage locations track per-destination MTU
+information, serving different consumers:
 
-- **Discovery side**: `coord_cache.entries[*].path_mtu` carries the
-  reverse-path-annotated MTU from each LookupResponse. This is the
-  freshest "what fit on the way back from the discovery target"
-  estimate and is consulted before the session has any
-  PathMtuNotification feedback.
-- **MMP side**: `MmpSessionState.path_mtu` carries the running
-  PathMtuNotification value for an established session — the
-  authoritative end-to-end MTU after the first echo arrives.
+- **Session-canonical** (`MmpSessionState.path_mtu`, type
+  `PathMtuState`). Holds the running end-to-end path MTU for an
+  established FSP session. Updated by both `PathMtuNotification`
+  (proactive, end-to-end echo) and reactive `MtuExceeded` from
+  transit routers. Read by the session layer when constructing
+  outbound `SessionDatagram` envelopes.
 
-The TUN reader thread does not have direct access to the MMP
-session state, so a `path_mtu_lookup` mirror table maps
-`NodeAddr → path_mtu` for fast lookup at packet-build time. The
-mirror is updated when MMP applies a PathMtuNotification and read
-when the TUN constructs a SessionDatagram for an outbound packet.
+- **TCP-clamp mirror** (`path_mtu_lookup`, a
+  `HashMap<FipsAddress, u16>` on the Node). Read by the
+  TUN-side TCP MSS clamp (`per_flow_max_mss` in
+  `src/upper/tun.rs`) at first-SYN time so outbound TCP flows
+  are clamped to the per-destination MTU rather than a generic
+  ceiling. Written from three sites:
+  - Discovery's `LookupResponse` handler — reverse-path
+    annotated value carried back by the discovery target.
+  - `seed_path_mtu_for_link_peer` when a peer is promoted to
+    an active link, seeding with the new link's `link_mtu`
+    so traffic to that peer immediately uses the per-link
+    value rather than a generic default.
+  - The `MtuExceeded` handler, which mirrors the bottleneck
+    value into the lookup on a tighter-only basis.
 
-When FMP promotes a peer to an active link, `seed_path_mtu_for_link_peer`
-seeds the mirror with the new link's `link_mtu` so that traffic to
-that peer immediately uses the per-link MTU rather than a generic
-default. Without this seed there is a window between link
-establishment and the first PathMtuNotification echo where the TUN
-would oversize packets to a new direct peer.
-
-> Implementation note: this section is partially derived from project
-> field experience with the per-destination storage migration. The
-> exact eviction interplay between `coord_cache.path_mtu` (TTL-based)
-> and `path_mtu_lookup` (no TTL, mirror-only) is worth a closer
-> reading when this section is reviewed; the TUN-side mirror is
-> intentionally redundant with MMP state to avoid lock contention on
-> the data path.
+The mirror is **not** updated by `PathMtuNotification`; the
+proactive end-to-end value lives only in the per-session
+`MmpSessionState`. In the current code the TCP MSS clamp
+therefore tracks discovery-time and reactive-`MtuExceeded`
+values rather than the proactive per-session running average.
+Whether that gap is intentional (the clamp wants a coarser,
+longer-lived value that persists across session lifecycles) or
+worth closing (the mirror should also observe
+`PathMtuNotification` so a new TCP flow benefits immediately
+from end-to-end PMTU knowledge the session has already
+acquired) is an open design question.
 
 ## TCP MSS Clamping
 

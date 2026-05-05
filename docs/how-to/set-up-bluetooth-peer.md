@@ -66,11 +66,30 @@ Both endpoints need:
    sudo bluetoothctl power on
    ```
 
-3. Sufficient privileges for the FIPS daemon. The daemon talks to
-   BlueZ over D-Bus and opens L2CAP sockets, which on most
-   distributions requires either running as root or
-   `CAP_NET_ADMIN` plus a `bluetooth`-group membership. The shipped
-   systemd unit runs the daemon as root.
+3. Sufficient privileges for the FIPS daemon. The daemon always
+   needs `CAP_NET_ADMIN` for the TUN adapter; BLE adds an
+   additional access requirement for the L2CAP and D-Bus paths.
+   Choose one of:
+
+   - Run the daemon as root. The shipped systemd unit takes this
+     route.
+   - Run as an unprivileged user that is a member of the
+     `bluetooth` group, and grant the binary `CAP_NET_ADMIN`
+     once with:
+
+     ```sh
+     sudo setcap cap_net_admin+ep $(which fips)
+     ```
+
+   - Run as an unprivileged user with no group membership, and
+     grant the binary both capabilities:
+
+     ```sh
+     sudo setcap cap_net_admin,cap_net_raw+ep $(which fips)
+     ```
+
+     This bypasses BlueZ's polkit/group check by holding
+     `CAP_NET_RAW` directly.
 
 4. The same L2CAP PSM on both endpoints. The default is `0x0085`
    (133); override only if you need to coexist with another L2CAP

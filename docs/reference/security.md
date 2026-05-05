@@ -102,9 +102,11 @@ over which npubs may complete the FMP Noise IK link handshake.
 
 File format:
 
-- One npub per line (bech32 `npub1...` form)
-- Lines beginning with `#` are comments
-- Blank lines are ignored
+- One entry per line. An entry is either a bech32 `npub1...`,
+  an alias defined in `/etc/fips/hosts`, or the literal `ALL`
+  wildcard (case-insensitive).
+- Lines beginning with `#` are comments.
+- Blank lines are ignored.
 
 Evaluation order (first match wins, default-allow on no match):
 
@@ -114,17 +116,35 @@ Evaluation order (first match wins, default-allow on no match):
    refused
 3. Otherwise the peer is admitted
 
-In practice this collapses to two common postures:
+The `ALL` wildcard is useful for explicit single-file postures.
+`ALL` in `peers.allow` admits every peer (functionally the same
+as the default-allow behavior, but explicit). `ALL` in
+`peers.deny` blocks every peer except those listed in
+`peers.allow` — an "allowlist-strict" posture without needing
+to keep `peers.allow` and `peers.deny` synchronized.
+
+In practice this collapses to a few common postures:
 
 - **Allowlist-only**: populate `peers.allow`; leave `peers.deny`
   empty. Only listed npubs may peer.
 - **Default-allow with denylist**: leave `peers.allow` empty;
   populate `peers.deny`. All npubs may peer except those listed.
+- **Allowlist-strict**: populate `peers.allow` and put `ALL`
+  in `peers.deny`. Equivalent to allowlist-only but the deny
+  file makes the strict intent unambiguous.
 
-> Implementation note: the exact reload semantics (mtime-based
-> auto-reload vs. explicit signal) and the evaluation interaction
-> with the inbound msg1 rate limiter are worth verifying against
-> the source when this section is reviewed.
+Aliases are resolved through `/etc/fips/hosts` at file-load
+time. If `peers.allow` lists `core-vm` and `/etc/fips/hosts`
+maps `core-vm` to a specific npub, that npub is admitted. If
+`core-vm` is later remapped to a different npub, the ACL
+re-resolves on the next mtime change. Operators should be aware
+that ACL semantics follow the `hosts`-file aliasing, not just
+the literal npubs visible in the file.
+
+Both files are reloaded automatically when their mtime changes
+— no daemon restart or signal is needed. ACL evaluation runs
+after msg1 decryption but before any further peer-state
+mutation; rate-limited msg1s never reach the ACL.
 
 ## Filesystem Permissions
 

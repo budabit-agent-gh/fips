@@ -77,6 +77,8 @@ config references B).
 node:
   identity:
     persistent: true
+  control:
+    socket_path: ./node-a/control.sock
 
 tun:
   enabled: true
@@ -109,6 +111,8 @@ and B-references-A in the peers block:
 node:
   identity:
     persistent: true
+  control:
+    socket_path: ./node-b/control.sock
 
 tun:
   enabled: true
@@ -133,6 +137,14 @@ peers:
     connect_policy: auto_connect
 ```
 
+Why the explicit `node.control.socket_path`? Both daemons would
+otherwise try to bind the same default socket path. `sudo`
+typically does not propagate `XDG_RUNTIME_DIR` from your user to
+root, so both processes fall through to `/run/fips/control.sock`
+and the second daemon's bind fails. Pinning each daemon to a
+working-directory-local path side-steps the collision and keeps
+the tutorial self-contained.
+
 ## Step 4: Start the daemons
 
 In one terminal:
@@ -149,20 +161,17 @@ cd ~/fips-tutorial
 sudo fips -c ./node-b/fips.yaml
 ```
 
-You should see startup output similar to:
+Within the first second or two of startup, expect to see lines
+mentioning each of the following (the actual lines carry an ISO
+timestamp and a `fips:` target prefix that have been omitted here):
 
-```text
-INFO FIPS 0.3.0-... starting
-INFO Loaded persistent identity from key file path=./node-a/fips.key
-INFO Node created:
-INFO       npub: npub1...A
-INFO    node_addr: ...
-INFO    address: fd97:...A
-INFO     state: ...
-INFO  leaf_only: false
-INFO Control socket listening path=/run/user/1000/fips/control.sock
-INFO FIPS running
-```
+- `FIPS <version> starting`
+- `Loaded config file path=./node-a/fips.yaml`
+- `Loaded persistent identity from key file path=./node-a/fips.key`
+- A `Node created:` block listing the daemon's npub, node_addr
+  (hex), and IPv6 address (`fd97:…`)
+- `Control socket listening path=./node-a/control.sock`
+- `FIPS running`
 
 > **Watch for.** Within a few seconds of both daemons being up, each
 > side should log handshake activity (Noise IK link handshake, peer
@@ -175,10 +184,12 @@ If both daemons came up cleanly, leave them running.
 
 ## Step 5: Inspect the mesh
 
-In a third terminal, query node A's daemon:
+In a third terminal, query node A's daemon. Because the configs
+in Step 3 pinned each daemon to its own control socket, every
+`fipsctl` invocation needs the matching `-s` flag:
 
 ```sh
-fipsctl show peers
+sudo fipsctl -s ./node-a/control.sock show peers
 ```
 
 Expect a `peers` array with one entry whose `npub` matches node B's
@@ -193,7 +204,7 @@ public key. Useful fields to skim:
 Then check the transport view:
 
 ```sh
-fipsctl show transports
+sudo fipsctl -s ./node-a/control.sock show transports
 ```
 
 The single UDP transport should be in a running state with `mtu`
@@ -202,25 +213,24 @@ around 1472 and a non-zero local_addr.
 `fipstop` shows the same data live:
 
 ```sh
-fipstop
+sudo fipstop -s ./node-a/control.sock
 ```
 
 Press `Tab` to cycle through the panels. The Peers tab shows the
 authenticated peer; Transports shows the UDP listener; Performance
 shows the MMP metrics ticking.
 
-> If `fipsctl` reports `Permission denied` connecting to the socket,
-> you ran the daemons under `sudo` but are running `fipsctl` as your
-> user. Either run `fipsctl` under `sudo` too, or arrange for your
-> user to be in the `fips` group (the daemon's socket is `0770
-> root:fips`). The `sudo` route is fine for this tutorial.
+To inspect node B instead, swap the socket path:
 
-By default `fipsctl` looks at the system control socket (`/run/fips/...`)
-or your XDG runtime dir. Each daemon picks one of these based on
-context; if the two collide, pass `-s` explicitly to the second
-daemon's `node.control.socket_path`. For this tutorial both daemons
-on the same user under sudo will coexist via different paths in
-`/run/user/0/fips/`.
+```sh
+sudo fipsctl -s ./node-b/control.sock show peers
+```
+
+> Why `sudo` on `fipsctl`? The control sockets were created by
+> the daemons running under `sudo`, with mode `0770 root:fips`.
+> Either invoke `fipsctl`/`fipstop` under `sudo` (as shown), or
+> add your user to the `fips` group and re-login. The `sudo`
+> route is the simplest for a single-machine tutorial.
 
 ## Step 6: Reach across the mesh
 

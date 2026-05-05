@@ -7,11 +7,44 @@ provided to FMP, transport categories, the trait surface, connection
 model), see
 [../design/fips-transport-layer.md](../design/fips-transport-layer.md).
 
-The Tor counter table below is canonical. The UDP, TCP, and Ethernet
-tables are flagged as **needs source extraction** — the counter sets
-exist in the transport implementations but have not yet been
-extracted into prose. They are listed here as placeholders so this
-file is the unambiguous lookup target rather than splitting per-doc.
+All transports report counters via `fipsctl show transports`; the
+tables below are source-extracted from each transport's `stats.rs`
+module.
+
+## UDP
+
+| Counter | Description |
+| ------- | ----------- |
+| `packets_sent` / `bytes_sent` | Successful sends |
+| `packets_recv` / `bytes_recv` | Successful receives |
+| `send_errors` / `recv_errors` | Send/receive failures |
+| `mtu_exceeded` | Packets rejected for MTU violation |
+| `kernel_drops` | Kernel `SO_RXQ_OVFL` drop count (feeds ECN congestion detection) |
+
+## TCP
+
+| Counter | Description |
+| ------- | ----------- |
+| `packets_sent` / `bytes_sent` | Successful sends |
+| `packets_recv` / `bytes_recv` | Successful receives |
+| `send_errors` / `recv_errors` | Send/receive failures |
+| `mtu_exceeded` | Packets rejected for MTU violation |
+| `connections_established` | Successful outbound connections |
+| `connections_accepted` | Accepted inbound connections |
+| `connections_rejected` | Rejected inbound connections (limit exceeded) |
+| `connect_timeouts` | Connection timeout count |
+| `connect_refused` | Connection refused count |
+
+## Ethernet
+
+| Counter | Description |
+| ------- | ----------- |
+| `frames_sent` / `frames_recv` | Successful frame send/receive |
+| `bytes_sent` / `bytes_recv` | Byte counters |
+| `send_errors` / `recv_errors` | Send/receive failures |
+| `beacons_sent` / `beacons_recv` | Peer-discovery beacon traffic |
+| `frames_too_short` | Frames below minimum length, dropped |
+| `frames_too_long` | Frames above transport MTU, dropped |
 
 ## Tor
 
@@ -29,38 +62,21 @@ file is the unambiguous lookup target rather than splitting per-doc.
 | `connections_rejected` | Rejected inbound connections (limit exceeded) |
 | `control_errors` | Tor control port errors |
 
-## UDP
+## Bluetooth
 
-The UDP transport tracks send/receive packet and byte counters,
-send/receive errors, and the kernel `SO_RXQ_OVFL` drop counter that
-feeds ECN congestion detection. The full counter inventory is in the
-UDP transport implementation; an exhaustive prose table is pending
-extraction.
-
-> **Source extraction needed.** This table is intentionally a
-> placeholder; do not infer counter names that are not listed in the
-> Tor table above.
-
-## TCP
-
-The TCP transport tracks per-connection statistics including
-send/receive byte and packet counters, send/receive errors,
-connection establishment counts, connect timeouts, accepted/rejected
-inbound connections, and reconnection events. The full counter
-inventory is in the TCP transport implementation; an exhaustive prose
-table is pending extraction.
-
-> **Source extraction needed.** Same caveat as the UDP entry.
-
-## Ethernet
-
-The Ethernet (raw `AF_PACKET`) transport tracks send/receive packet
-and byte counters, send/receive errors, beacons sent, beacons
-received, and per-MAC peer discovery counts. The full counter
-inventory is in the Ethernet transport implementation; an exhaustive
-prose table is pending extraction.
-
-> **Source extraction needed.** Same caveat as the UDP entry.
+| Counter | Description |
+| ------- | ----------- |
+| `packets_sent` / `bytes_sent` | Successful L2CAP CoC sends |
+| `packets_recv` / `bytes_recv` | Successful L2CAP CoC receives |
+| `send_errors` / `recv_errors` | Send/receive failures |
+| `mtu_exceeded` | Packets rejected for MTU violation |
+| `connections_established` | Successful outbound L2CAP connections |
+| `connections_accepted` | Accepted inbound L2CAP connections |
+| `connections_rejected` | Rejected inbound (limit exceeded) |
+| `connect_timeouts` | Connection timeout count |
+| `pool_evictions` | Connection-pool entries evicted |
+| `advertisements_sent` | BLE advertisements emitted |
+| `scan_results` | BLE scan results observed |
 
 ## See also
 
@@ -72,3 +88,5 @@ prose table is pending extraction.
   host-side `net.core.rmem_max` / `net.core.wmem_max` setup for UDP
 - [../how-to/deploy-tor-onion.md](../how-to/deploy-tor-onion.md) —
   Tor `directory` mode operator setup
+- [../how-to/set-up-bluetooth-peer.md](../how-to/set-up-bluetooth-peer.md)
+  — Linux BLE peer config
