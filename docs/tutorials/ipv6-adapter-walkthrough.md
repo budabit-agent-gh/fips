@@ -1,20 +1,23 @@
 # IPv6 Adapter Walkthrough
 
-You have completed [first-mesh](first-mesh.md). You can ping one
-node from the other by `.fips` name. This tutorial walks the
-plumbing that makes that possible: what happens between the moment
-your shell types `ssh user@<peer>.fips` and the moment a TCP SYN
-arrives at sshd on the far side. Each step is something you can
-observe with the running daemons from the previous tutorial.
+You have completed [join-the-test-mesh](join-the-test-mesh.md).
+Your daemon is peered with `test-us01` and you can ping mesh
+nodes by `.fips` name. This tutorial walks the plumbing that
+makes that possible: what happens between the moment your shell
+types `ssh user@<peer>.fips` and the moment a TCP SYN arrives at
+sshd on the far side. Each step is something you can observe
+with the running daemon from the previous tutorial.
 
-By the end you will be comfortable reading `fipstop` output and you
-will know which design doc to consult when something looks off.
+By the end you will be comfortable reading `fipstop` output and
+you will know which design doc to consult when something looks
+off.
 
-> **Prerequisites.** The two daemons from
-> [first-mesh.md](first-mesh.md) are still running, and your local
-> resolver is forwarding `.fips` queries to one of their DNS
-> responders (in the example below, node A's responder on
-> `127.0.0.1:5354`).
+> **Prerequisites.** The daemon from
+> [join-the-test-mesh.md](join-the-test-mesh.md) is running and
+> peered with at least one test-mesh node, and your host's local
+> resolver is forwarding `.fips` queries to the daemon's DNS
+> responder (the system fips-dns.service drop-in does this
+> automatically on systemd hosts).
 
 ## The path we're tracing
 

@@ -15,8 +15,8 @@ wants to understand *why*.
 
 | Tutorial | What you'll build |
 | -------- | ------------------ |
-| [first-mesh.md](first-mesh.md) | Two local FIPS daemons peered over UDP, with one node reaching the other by `.fips` hostname. |
+| [join-the-test-mesh.md](join-the-test-mesh.md) | Connect your daemon to a public test peer over UDP and reach its mesh address by `.fips` hostname. |
 | [ipv6-adapter-walkthrough.md](ipv6-adapter-walkthrough.md) | Trace one `ssh` from DNS through session setup to the far-side TUN, using `fipstop` and `fipsctl` to observe each step. |
 
-Read them in order. The second tutorial assumes the two-node setup
+Read them in order. The second tutorial assumes the live link
 from the first.

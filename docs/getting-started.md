@@ -173,9 +173,9 @@ generate any external DNS traffic.
 
 The fastest way to see FIPS in action is to connect your daemon
 to the public FIPS test mesh. The
-[Join the Test Mesh](tutorials/first-mesh.md) tutorial walks
-through adding a single static peer entry, watching the link
-come up, and reaching a remote node by its mesh address.
+[Join the Test Mesh](tutorials/join-the-test-mesh.md) tutorial
+walks through adding a single static peer entry, watching the
+link come up, and reaching a remote node by its mesh address.
 
 ## Where to go next
 
@@ -186,9 +186,10 @@ job. Pick the one that matches what you want to do.
 
 Step-by-step lessons that take you from zero to a working setup.
 Read these end-to-end. Start with
-[first-mesh](tutorials/first-mesh.md) and follow with
-[ipv6-adapter-walkthrough](tutorials/ipv6-adapter-walkthrough.md) to
-understand what each piece does.
+[Join the Test Mesh](tutorials/join-the-test-mesh.md) and follow
+with
+[ipv6-adapter-walkthrough](tutorials/ipv6-adapter-walkthrough.md)
+to understand what each piece does.
 
 ### [How-To Guides](how-to/)
 
