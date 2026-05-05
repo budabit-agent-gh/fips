@@ -18,7 +18,7 @@ guidance on when to use a feature. The "why" lives in design/; the
 | [security.md](security.md) | nftables baseline, peer ACL, cryptographic primitives, rekey defaults, threat-resistance matrix |
 | [nostr-events.md](nostr-events.md) | Kind 37195 advert, Kind 21059 traversal signaling, Kind 10050 inbox relays |
 | [transports.md](transports.md) | Per-transport statistics counter inventory |
-
-CLI and control-socket reference (`fips`, `fipsctl`, `fipstop`,
-control-socket commands) will land alongside the next round of doc
-work.
+| [control-socket.md](control-socket.md) | Line-delimited JSON control protocol for the daemon and gateway |
+| [cli-fips.md](cli-fips.md) | `fips` daemon CLI: options, exit codes, environment, files |
+| [cli-fipsctl.md](cli-fipsctl.md) | `fipsctl` control-client: subcommands, options, exit codes |
+| [cli-fipstop.md](cli-fipstop.md) | `fipstop` live-status TUI: tabs, keybindings |

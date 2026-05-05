@@ -21,6 +21,6 @@ X" to "X is done".
 | [grant-tun-privileges.md](grant-tun-privileges.md) | Three options for giving the daemon `CAP_NET_ADMIN` |
 | [deploy-gateway.md](deploy-gateway.md) | Set up `fips-gateway` for LAN-to-mesh bridging |
 | [troubleshoot-gateway.md](troubleshoot-gateway.md) | Diagnostic recipes for gateway issues |
-
-Additional guides will land alongside the next round of doc work:
-persistent identity, Bluetooth peer setup, and MTU diagnosis.
+| [persistent-identity.md](persistent-identity.md) | Provision a stable Nostr keypair so the node keeps the same npub across restarts |
+| [set-up-bluetooth-peer.md](set-up-bluetooth-peer.md) | Configure a Bluetooth Low Energy peer link |
+| [diagnose-mtu-issues.md](diagnose-mtu-issues.md) | Triage MTU-shaped failures and rule out their imposters (bufferbloat, transport saturation) |
